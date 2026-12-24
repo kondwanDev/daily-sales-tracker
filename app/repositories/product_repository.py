@@ -1,184 +1,149 @@
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.product import Product
+
+
 class ProductRepository:
 
-    def __init__(self, conn):
-        self.conn = conn
+    def __init__(self, session: AsyncSession):
+        self.session = session
 
+    async def get_product_by_name(
+        self,
+        name: str,
+    ) -> Product | None:
 
-    def get_product_by_name(self, name: str):
-
-      with self.conn.cursor() as cur:
-
-        cur.execute(
-            """
-            SELECT *
-            FROM products
-            WHERE LOWER(name) = LOWER(%s)
-            AND is_deleted = FALSE
-            """,
-            (name,)
+        statement = select(Product).where(
+            func.lower(Product.name) == func.lower(name),
+            Product.is_deleted.is_(False),
         )
 
-        existing_product = cur.fetchone()
+        result = await self.session.execute(statement)
+
+        existing_product = result.scalar_one_or_none()
 
         return existing_product
 
-      
+    async def create_product(
+        self,
+        product: dict,
+    ) -> Product:
 
-    def create_product(self, product:dict):
-
-        with self.conn.cursor() as cur:
-
-            cur.execute(
-                """
-                INSERT INTO products
-                    (
-                        name,
-                        category,
-                        default_price
-                    )
-                VALUES
-                    (
-                        %s,
-                        %s,
-                        %s
-                    )
-                RETURNING
-                    id,
-                    name,
-                    category,
-                    default_price,
-                    created_at
-                """,
-                (
-                    product["name"],
-                    product["category"],
-                    product["default_price"]
-                )
-            )
-
-            created_product = cur.fetchone()
-
-            return created_product
-
-
-    def get_products(self, name: str | None = None, offset: int = 0, limit: int = 20):
-
-      with self.conn.cursor() as cur:
-
-        if name:
-
-            cur.execute(
-                """
-                SELECT *
-                FROM products
-                WHERE name ILIKE %s
-                AND is_deleted = FALSE
-                ORDER BY id
-                LIMIT %s
-                OFFSET %s
-                """,
-                (f"%{name}%", limit, offset)
-            )
-
-        else:
-
-            cur.execute(
-                """
-                SELECT *
-                FROM products
-                WHERE is_deleted = FALSE
-                ORDER BY id
-                LIMIT %s
-                OFFSET %s
-                """,
-                (limit, offset)
-            )
-
-        products = cur.fetchall()
-
-        return products
-
-
-    def get_product_by_id(self, product_id: int):
-
-      with self.conn.cursor() as cur:
-
-        cur.execute(
-            """
-            SELECT *
-            FROM products
-            WHERE id = %s
-            AND is_deleted = FALSE
-            """,
-            (product_id,)
+        new_product = Product(
+            name=product["name"],
+            category=product["category"],
+            default_price=product["default_price"],
         )
 
-        product = cur.fetchone()
+        self.session.add(new_product)
+
+        await self.session.flush()
+
+        return new_product
+
+    async def update_product(
+        self,
+        product_id: int,
+        product_data: dict,
+    ) -> Product | None:
+
+        product = await self.session.get(Product, product_id)
+
+        if product is None:
+            return None
+
+        product.name = product_data["name"]
+        product.category = product_data["category"]
+        product.default_price = product_data["default_price"]
+
+        await self.session.flush()
 
         return product
 
+    async def soft_delete_product(
+        self,
+        product_id: int,
+    ) -> bool:
 
-    def update_product(self, product_id: int, product_data: dict):
+        product = await self.session.get(Product, product_id)
 
-      with self.conn.cursor() as cur:
+        if product is None:
+            return False
 
-         cur.execute(
-            """
-            UPDATE products
-            SET 
-                name = %s,
-                category = %s,
-                default_price = %s
-            WHERE id = %s
-            RETURNING *
-            """,
-            (
-                product_data["name"],
-                product_data["category"],
-                product_data["default_price"],
-                product_id
-            )
+        if product.is_deleted:
+            return False
+
+        product.is_deleted = True
+
+        await self.session.flush()
+
+        return True
+
+    async def get_product_by_id(
+        self,
+        product_id: int,
+    ) -> Product | None:
+
+        statement = select (Product).where (
+            Product.id == product_id,
+            Product.is_deleted.is_(False),
         )
 
-         updated_product = cur.fetchone()
+        product = await self.session.execute(statement)
 
-         return updated_product
+        return product.scalar_one_or_none()
 
-    def soft_delete_product(self, product_id: int) -> bool:
+    async def get_other_product_by_name(
+        self,
+        name: str,
+        product_id: int,
+    ) -> Product | None:
 
-      with self.conn.cursor() as cur:
-
-         cur.execute(
-            """
-            UPDATE products
-            SET is_deleted = TRUE
-            WHERE id = %s
-              AND is_deleted = FALSE
-            """,
-            (product_id,)
-        )
-
-
-         return cur.rowcount > 0 # returns True if a row was updated, False otherwise
-
-    def get_other_product_by_name( self, name: str,  product_id: int ):
-           
         """
-            Find another product with the same name.
-            Ignore the product currently being updated.
-              """
-   
-        query = """
-                SELECT *
-                FROM products
-                WHERE LOWER(name) = LOWER(%s)
-                AND id != %s;
-            """
-        with self.conn.cursor() as cur:
+        Find another product with the same name.
+        Ignore the product currently being updated.
+        """
 
-            cur.execute(
-                   query,
-                  (name, product_id)
-                )
+        statement = select(Product).where(
+            func.lower(Product.name) == func.lower(name),
+            Product.id != product_id,
+        )
 
-            return cur.fetchone()
+        result = await self.session.execute(statement)
+
+        return result.scalar_one_or_none()
+
+    async def get_products(
+        self,
+        name: str | None = None,
+        offset: int = 0,
+        limit: int = 20,
+    ) -> list[Product]:
+
+        if name:
+            statement = select(Product).where(
+                Product.name.ilike(f"%{name}%"),
+                Product.is_deleted.is_(False),
+            ).order_by(
+                Product.id,
+            ).limit(
+                limit,
+            ).offset(
+                offset,
+            )
+
+        else:
+            statement = select(Product).where(
+                Product.is_deleted.is_(False),
+            ).order_by(
+                Product.id,
+            ).limit(
+                limit,
+            ).offset(
+                offset,
+            )
+
+        result = await self.session.execute(statement)
+
+        return result.scalars().all()

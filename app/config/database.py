@@ -1,15 +1,27 @@
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+
 from app.config.settings import settings
 
-import psycopg
-from psycopg.rows import dict_row
+DATABASE_URL = (
+    f"postgresql+asyncpg://"
+    f"{settings.DATABASE_USER}:"
+    f"{settings.DATABASE_PASSWORD}@"
+    f"{settings.DATABASE_HOST}:"
+    f"{settings.DATABASE_PORT}/"
+    f"{settings.DATABASE_NAME}"
+)
 
+engine = create_async_engine (
+    DATABASE_URL,
+    echo=True,
+)
 
-def get_connection():
-    return psycopg.connect(
-        host=settings.DATABASE_HOST,
-        port=settings.DATABASE_PORT,
-        dbname=settings.DATABASE_NAME,
-        user=settings.DATABASE_USER,
-        password=settings.DATABASE_PASSWORD,
-        row_factory=dict_row # repository inherit them
-    )
+session_factory = async_sessionmaker(
+    bind=engine,
+    class_=AsyncSession,
+    expire_on_commit=False,
+)

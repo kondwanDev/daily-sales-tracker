@@ -1,18 +1,20 @@
+from sqlalchemy.ext.asyncio import AsyncSession
+
 class UnitOfWork:
 
-    def __init__(self, conn):
-        self.conn = conn
+    def __init__(self, session: AsyncSession):
+        self.session = session
 
-    def __enter__(self):
+    async def __aenter__(self):
         return self
 
-    def __exit__(self, exc_type, exc_value, traceback):
+    async def __aexit__(self, exc_type, exc_value, traceback):
 
         if exc_type is not None:
-            self.rollback()
+           await self.rollback()
 
-    def commit(self):
-        self.conn.commit()
+    async def commit(self):
+        await self.session.commit()
 
-    def rollback(self):
-        self.conn.rollback()
+    async def rollback(self):
+        await self.session.rollback()

@@ -11,11 +11,11 @@ class ProductService:
         self.repo = repo
         self.uow = uow
 
-    def create_product(self, product: ProductCreate):
+    async def create_product(self, product: ProductCreate):
 
        product.name = product.name.strip()
-       with self.uow:
-        existing_product = self.repo.get_product_by_name(
+       async with self.uow:
+        existing_product = await self.repo.get_product_by_name(
             product.name
         )
 
@@ -24,39 +24,39 @@ class ProductService:
         
         product_data = product.model_dump()
 
-        new_product = self.repo.create_product(product_data)
+        new_product = await self.repo.create_product(product_data)
 
-        self.uow.commit()
+        await self.uow.commit()
 
         return new_product
     
 
-    def get_products(self, name: str | None = None, page: int = 1, per_page: int = 20):
+    async def get_products(self, name: str | None = None, page: int = 1, per_page: int = 20):
 
       offset = (page - 1) * per_page
 
-      products = self.repo.get_products(name, offset, per_page)
+      products = await self.repo.get_products(name, offset, per_page)
 
       return products
 
-    def get_product_by_id(self, product_id: int):
+    async def get_product_by_id(self, product_id: int):
 
-      product = self.repo.get_product_by_id(product_id)
+      product = await self.repo.get_product_by_id(product_id)
 
       if not product:
         raise ProductNotFoundException(product_id)
 
       return product
 
-    def update_product(
+    async def update_product(
     self,
     product_id: int,
     product: ProductUpdate
 ):
 
-     with self.uow:
+     async with self.uow:
 
-        existing_product = self.repo.get_product_by_id(product_id)
+        existing_product = await self.repo.get_product_by_id(product_id)
 
         if existing_product is None:
             raise ProductNotFoundException(product_id)
@@ -66,7 +66,7 @@ class ProductService:
 
             product.name = product.name.strip()
 
-            duplicate = self.repo.get_other_product_by_name(
+            duplicate = await self.repo.get_other_product_by_name(
                 product.name,
                 product_id
             )
@@ -76,22 +76,22 @@ class ProductService:
 
         product_data = product.model_dump()
 
-        updated_product = self.repo.update_product(
+        updated_product = await self.repo.update_product(
             product_id,
             product_data
         )
 
-        self.uow.commit()
+        await self.uow.commit()
 
         return updated_product
 
-    def delete_product(self, product_id: int):
+    async def delete_product(self, product_id: int):
 
-        with self.uow:
+        async with self.uow:
 
-          deleted = self.repo.soft_delete_product(product_id)
+          deleted = await self.repo.soft_delete_product(product_id)
 
           if not deleted:
            raise ProductNotFoundException(product_id)
           
-          self.uow.commit()
+          await self.uow.commit()
