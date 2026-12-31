@@ -15,13 +15,13 @@ router = APIRouter(
     "",
     status_code=status.HTTP_201_CREATED
 )
-def create_sale(
+async def create_sale(
     sale: SaleCreate,
     current_user=Depends(get_current_user),
     service: SaleService = Depends(get_sale_service)
 ):
 
-    return service.create_sale(
+    return await service.create_sale(
         sale=sale,
         user_id=current_user["id"]
     )
@@ -30,14 +30,14 @@ def create_sale(
     "",
     response_model=list[SaleListResponse]
 )
-def get_sales(
+async def get_sales(
     page: int = Query(default=1, ge=1),
     per_page: int = Query(default=20, ge=1, le=100),
     current_user=Depends(get_current_user),
     service: SaleService = Depends(get_sale_service)
 ):
 
-    return service.get_sales(
+    return await service.get_sales(
         user_id=current_user["id"],
         page=page,
         per_page=per_page
@@ -48,13 +48,13 @@ def get_sales(
     "/{sale_id}",
     response_model=SaleDetailResponse
 )
-def get_sale(
+async def get_sale(
     sale_id: int,
     current_user = Depends(get_current_user),
     service: SaleService = Depends(get_sale_service)
-):
+)-> list[SaleListResponse]:
 
-    return service.get_sale_by_id(
+    return await service.get_sale_by_id(
         sale_id=sale_id,
         user_id=current_user["id"]
     )

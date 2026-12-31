@@ -1,4 +1,7 @@
 from fastapi import Depends
+from typing import Annotated
+
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.dependencies.db import get_db
 
@@ -15,27 +18,29 @@ from app.unit_of_work.unit_of_work import UnitOfWork
 
 
 
-def get_auth_service(conn = Depends(get_db)):
+def get_auth_service(session: Annotated[AsyncSession, Depends(get_db)]):
 
-    repo = UserRepository(conn)
+    repo = UserRepository(session)
+
+    uow = UnitOfWork(session)
     
-    return AuthService(repo)
+    return AuthService(repo, uow)
 
 
-def get_product_service(conn=Depends(get_db)):
+def get_product_service(session: Annotated[AsyncSession,Depends(get_db)]):
 
-    repo = ProductRepository(conn)
+    repo = ProductRepository(session)
 
-    uow = UnitOfWork(conn)
+    uow = UnitOfWork(session)
 
     return ProductService(repo, uow)
 
 
-def get_sale_service(conn=Depends(get_db)):
+def get_sale_service(session: Annotated[AsyncSession,Depends(get_db)]):
 
-    repo = SaleRepository(conn)
+    repo = SaleRepository(session)
 
-    uow = UnitOfWork(conn)
+    uow = UnitOfWork(session)
 
     return SaleService(repo, uow)
 

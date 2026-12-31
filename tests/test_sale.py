@@ -1,16 +1,22 @@
-from tests.helpers.database import get_test_connection
 import pytest
+from sqlalchemy import func, select
+
 from fastapi.testclient import TestClient
 from app.main import app
+from app.models.sale_item import SaleItem
+from app.models.sales import Sale
+from tests.helpers.database import test_session_factory as session_factory
 
-def test_create_sale(authenticated_client, product):
+
+@pytest.mark.asyncio
+async def test_create_sale(authenticated_client, product):
 
     response = authenticated_client.post(
         "/sales",
         json={
             "items": [
                 {
-                    "product_id": product["id"],
+                    "product_id": product.id,
                     "quantity": 2,
                     "selling_price": 700
                 }
@@ -24,47 +30,23 @@ def test_create_sale(authenticated_client, product):
 
     assert float(data["total_amount"]) == 1400
 
-    with get_test_connection() as conn:
-        with conn.cursor() as cur:
-
-            cur.execute(
-                """
-                SELECT
-                    id,
-                    user_id,
-                    total_amount
-                FROM sales
-                WHERE id = %s
-                """,
-                (data["id"],)
-            )
-
-            sale = cur.fetchone()
-
-            cur.execute(
-                """
-                SELECT
-                    sale_id,
-                    product_id,
-                    quantity,
-                    selling_price
-                FROM sale_items
-                WHERE sale_id = %s
-                """,
-                (data["id"],)
-            )
-
-            sale_item = cur.fetchone()
+    async with session_factory() as session:
+        sale = await session.get(Sale, data["id"])
+        result = await session.execute(
+            select(SaleItem).where(SaleItem.sale_id == data["id"])
+        )
+        sale_item = result.scalar_one_or_none()
 
     assert sale is not None
-    assert float(sale["total_amount"]) == 1400
+    assert float(sale.total_amount) == 1400
 
     assert sale_item is not None
-    assert sale_item["product_id"] == product["id"]
-    assert sale_item["quantity"] == 2
-    assert float(sale_item["selling_price"]) == 700
+    assert sale_item.product_id == product.id
+    assert sale_item.quantity == 2
+    assert float(sale_item.selling_price) == 700
 
-def test_create_sale_with_multiple_items(
+@pytest.mark.asyncio
+async def test_create_sale_with_multiple_items(
     authenticated_client,
     product,
     second_product
@@ -75,12 +57,12 @@ def test_create_sale_with_multiple_items(
         json={
             "items": [
                 {
-                    "product_id": product["id"],
+                    "product_id": product.id,
                     "quantity": 2,
                     "selling_price": 700
                 },
                 {
-                    "product_id": second_product["id"],
+                    "product_id": second_product.id,
                     "quantity": 3,
                     "selling_price": 900
                 }
@@ -94,34 +76,25 @@ def test_create_sale_with_multiple_items(
 
     assert float(data["total_amount"]) == 4100
 
-    with get_test_connection() as conn:
-      with conn.cursor() as cur:
-
-        cur.execute(
-            """
-            SELECT
-                product_id,
-                quantity,
-                selling_price
-            FROM sale_items
-            WHERE sale_id = %s
-            ORDER BY id
-            """,
-            (data["id"],)
+    async with session_factory() as session:
+        result = await session.execute(
+            select(SaleItem)
+            .where(SaleItem.sale_id == data["id"])
+            .order_by(SaleItem.id)
         )
-
-        sale_items = cur.fetchall()
+        sale_items = result.scalars().all()
     assert len(sale_items) == 2
 
-    assert sale_items[0]["product_id"] == product["id"]
-    assert sale_items[0]["quantity"] == 2
-    assert float(sale_items[0]["selling_price"]) == 700
+    assert sale_items[0].product_id == product.id
+    assert sale_items[0].quantity == 2
+    assert float(sale_items[0].selling_price) == 700
 
-    assert sale_items[1]["product_id"] == second_product["id"]
-    assert sale_items[1]["quantity"] == 3
-    assert float(sale_items[1]["selling_price"]) == 900
+    assert sale_items[1].product_id == second_product.id
+    assert sale_items[1].quantity == 3
+    assert float(sale_items[1].selling_price) == 900
 
-def test_create_sale_with_nonexistent_product(
+@pytest.mark.asyncio
+async def test_create_sale_with_nonexistent_product(
     authenticated_client,
     product
 ):
@@ -131,7 +104,7 @@ def test_create_sale_with_nonexistent_product(
         json={
             "items": [
                 {
-                    "product_id": product["id"],
+                    "product_id": product.id,
                     "quantity": 2,
                     "selling_price": 700
                 },
@@ -152,26 +125,11 @@ def test_create_sale_with_nonexistent_product(
     assert data["error_code"] == "PRODUCT_NOT_FOUND"
 
     # Verify that the entire transaction was rolled back
-    with get_test_connection() as conn:
-        with conn.cursor() as cur:
-
-            cur.execute(
-                """
-                SELECT COUNT(*)
-                FROM sales
-                """
-            )
-
-            sales_count = cur.fetchone()["count"]
-
-            cur.execute(
-                """
-                SELECT COUNT(*)
-                FROM sale_items
-                """
-            )
-
-            sale_items_count = cur.fetchone()["count"]
+    async with session_factory() as session:
+        sales_count = await session.scalar(select(func.count()).select_from(Sale))
+        sale_items_count = await session.scalar(
+            select(func.count()).select_from(SaleItem)
+        )
 
     # No sale should remain
     assert sales_count == 0
@@ -202,12 +160,12 @@ def test_create_sale_rejects_duplicate_products(
         json={
             "items": [
                 {
-                    "product_id": product["id"],
+                    "product_id": product.id,
                     "quantity": 2,
                     "selling_price": 700
                 },
                 {
-                    "product_id": product["id"],
+                    "product_id": product.id,
                     "quantity": 3,
                     "selling_price": 700
                 }
@@ -229,7 +187,7 @@ def test_user_can_only_see_their_own_sales(
         json={
             "items": [
                 {
-                    "product_id": product["id"],
+                    "product_id": product.id,
                     "quantity": 2,
                     "selling_price": 700
                 }
@@ -278,7 +236,7 @@ def test_user_can_only_see_their_own_sales(
         json={
             "items": [
                 {
-                    "product_id": second_product["id"],
+                    "product_id": second_product.id,
                     "quantity": 3,
                     "selling_price": 900
                 }
@@ -317,7 +275,7 @@ def test_user_cannot_access_another_users_sale(
         json={
             "items": [
                 {
-                    "product_id": product["id"],
+                    "product_id": product.id,
                     "quantity": 2,
                     "selling_price": 700
                 }
@@ -375,7 +333,7 @@ def test_user_cannot_access_another_users_sale(
         json={
             "items": [
                 {
-                    "product_id": second_product["id"],
+                    "product_id": second_product.id,
                     "quantity": 3,
                     "selling_price": 900
                 }
@@ -412,7 +370,7 @@ def test_get_sale_details(
         json={
             "items": [
                 {
-                    "product_id": product["id"],
+                    "product_id": product.id,
                     "quantity": 2,
                     "selling_price": 700
                 }
@@ -439,9 +397,9 @@ def test_get_sale_details(
 
     item = data["items"][0]
 
-    assert item["product_id"] == product["id"]
-    assert item["product_name"] == product["name"]
-    assert float(item["default_price"]) == float(product["default_price"])
+    assert item["product_id"] == product.id
+    assert item["product_name"] == product.name
+    assert float(item["default_price"]) == float(product.default_price)
     assert item["quantity"] == 2
     assert float(item["selling_price"]) == 700
 
@@ -456,12 +414,12 @@ def test_get_sale_details_with_multiple_items(
         json={
             "items": [
                 {
-                    "product_id": product["id"],
+                    "product_id": product.id,
                     "quantity": 2,
                     "selling_price": 700
                 },
                 {
-                    "product_id": second_product["id"],
+                    "product_id": second_product.id,
                     "quantity": 3,
                     "selling_price": 900
                 }
@@ -489,13 +447,13 @@ def test_get_sale_details_with_multiple_items(
     first_item = data["items"][0]
     second_item = data["items"][1]
 
-    assert first_item["product_id"] == product["id"]
-    assert first_item["product_name"] == product["name"]
+    assert first_item["product_id"] == product.id
+    assert first_item["product_name"] == product.name
     assert first_item["quantity"] == 2
     assert float(first_item["selling_price"]) == 700
 
-    assert second_item["product_id"] == second_product["id"]
-    assert second_item["product_name"] == second_product["name"]
+    assert second_item["product_id"] == second_product.id
+    assert second_item["product_name"] == second_product.name
     assert second_item["quantity"] == 3
     assert float(second_item["selling_price"]) == 900
 
@@ -524,7 +482,7 @@ def test_get_sales_pagination(
         json={
             "items": [
                 {
-                    "product_id": product["id"],
+                    "product_id": product.id,
                     "quantity": 1,
                     "selling_price": 700
                 }
@@ -542,7 +500,7 @@ def test_get_sales_pagination(
         json={
             "items": [
                 {
-                    "product_id": product["id"],
+                    "product_id": product.id,
                     "quantity": 2,
                     "selling_price": 700
                 }
@@ -560,7 +518,7 @@ def test_get_sales_pagination(
         json={
             "items": [
                 {
-                    "product_id": product["id"],
+                    "product_id": product.id,
                     "quantity": 3,
                     "selling_price": 700
                 }

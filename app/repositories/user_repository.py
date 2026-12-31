@@ -1,28 +1,38 @@
+
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+
+from app.models.user import User
+
+
 class UserRepository:
-    def __init__(self, conn):
-        self.conn = conn
+    def __init__(self, session: AsyncSession):
+        self.session = session
 
-    def get_user_by_username(self, username:str):
+    async def get_user_by_username(self, username: str) -> User | None:
+        statement = select(User).where(
+            User.username == username,
+        )
 
-        with self.conn.cursor() as cur:
-            cur.execute ("""SELECT * FROM users 
-                         WHERE username = %s""",
-                         (username,))
-            
-            return cur.fetchone()
+        result = await self.session.execute(statement)
 
-     # REGISTER USER function
-    def create_user(self, full_name:str, username:str, password_hash:str):
-        with self.conn.cursor() as cur:
-            cur.execute ("""INSERT INTO users
-                                (full_name, username, password_hash) 
-                         VALUES 
-                                (%s, %s, %s)
-                         RETURNING
-                           id, full_name, username, role, created_at""",
-                         (full_name, username, password_hash))
-            user = cur.fetchone()
-        
-            self.conn.commit()
+        return result.scalar_one_or_none()
 
-            return user
+    async def create_user(
+        self,
+        full_name: str,
+        username: str,
+        password_hash: str,
+    ) -> User:
+
+        new_user = User(
+            username=username,
+            full_name=full_name,
+            password_hash=password_hash,
+        )
+
+        self.session.add(new_user)
+
+        await self.session.flush()
+
+        return new_user

@@ -1,12 +1,9 @@
-from app.config.database import get_connection
+from collections.abc import AsyncGenerator
 
+from sqlalchemy.ext.asyncio import AsyncSession
 
-def get_db():
+from app.config.database import session_factory
 
-    conn = get_connection()
-
-    try:
-        yield conn
-
-    finally:
-        conn.close()
+async def get_db() -> AsyncGenerator [AsyncSession, None]:
+    async with session_factory() as session:
+        yield session

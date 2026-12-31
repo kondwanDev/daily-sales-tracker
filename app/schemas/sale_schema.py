@@ -26,7 +26,8 @@ class SaleCreate(BaseModel):
         description="A sale must contain at least one item."
     )
 
-    @model_validator(mode="after")# This validator runs after the model is initialized, allowing us to access the items list and perform validation on it.
+    @model_validator(mode="after")# This validator runs after the model is initialized, allowing us to access 
+    # the items list and perform validation on it.
     def validate_unique_products(self):
         "Validate that each product in the sale is unique."
 

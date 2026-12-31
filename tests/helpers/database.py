@@ -1,16 +1,32 @@
-import psycopg
-from psycopg.rows import dict_row
+from sqlalchemy.pool import NullPool
+
+from sqlalchemy.ext.asyncio import (
+    create_async_engine,
+    async_sessionmaker,
+    AsyncSession,
+)
 
 from app.config.settings import settings
 
 
-def get_test_connection():
+TEST_DATABASE_URL = (
+    f"postgresql+asyncpg://"
+    f"{settings.DATABASE_USER}:"
+    f"{settings.DATABASE_PASSWORD}@"
+    f"{settings.DATABASE_HOST}:"
+    f"{settings.DATABASE_PORT}/"
+    f"daily_sales_tracker_test"
+)
 
-    return psycopg.connect(
-        host=settings.DATABASE_HOST,
-        port=settings.DATABASE_PORT,
-        dbname="daily_sales_tracker_test",
-        user=settings.DATABASE_USER,
-        password=settings.DATABASE_PASSWORD,
-        row_factory=dict_row
-    )
+
+test_engine = create_async_engine(
+    TEST_DATABASE_URL,
+    echo=True,
+    poolclass=NullPool,
+)
+
+test_session_factory = async_sessionmaker(
+    bind=test_engine,
+    class_=AsyncSession,
+    expire_on_commit=False,
+)

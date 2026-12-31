@@ -3,8 +3,7 @@ from pwdlib  import PasswordHash
 from datetime import datetime, timedelta, timezone
 
 from app.config.settings import settings
-
-from jose import jwt, JWTError
+ 
 
 password_hash = PasswordHash.recommended()
 
