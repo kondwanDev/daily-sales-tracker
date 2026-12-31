@@ -18,25 +18,25 @@ class SaleService:
         self.repo = repo
         self.uow = uow
 
-    def create_sale(
+    async def create_sale(
         self,
         sale: SaleCreate,
         user_id: int
     ):
 
-        with self.uow:
+        async with self.uow:
 
-            created_sale = self.repo.create_sale(user_id)
+            created_sale = await self.repo.create_sale(user_id)
 
             total_amount = Decimal("0")
 
             for item in sale.items:
 
-                if not self.repo.product_exists(item.product_id):
+                if not await self.repo.product_exists(item.product_id):
                     raise ProductNotFoundException(item.product_id)
 
-                self.repo.add_sale_item(
-                    sale_id=created_sale["id"],
+                await self.repo.add_sale_item(
+                    sale_id=created_sale.id,
                     product_id=item.product_id,
                     quantity=item.quantity,
                     selling_price=item.selling_price
@@ -46,16 +46,16 @@ class SaleService:
                     item.quantity * item.selling_price
                 )
 
-            updated_sale = self.repo.update_sale_total(
-                sale_id=created_sale["id"],
+            updated_sale = await self.repo.update_sale_total(
+                sale_id=created_sale.id,
                 total_amount=total_amount
             )
 
-            self.uow.commit()
+            await self.uow.commit()
 
             return updated_sale
 
-    def get_sales(
+    async def get_sales(
     self,
     user_id: int,
     page: int,
@@ -63,18 +63,18 @@ class SaleService:
 ): 
             offset = (page - 1) * per_page
 
-            return self.repo.get_sales(user_id,
+            return await self.repo.get_sales(user_id,
                                        limit=per_page,
                                        offset=offset)
 
 
-    def get_sale_by_id(
+    async def get_sale_by_id(
     self,
     sale_id: int,
     user_id: int
 ):
 
-        rows = self.repo.get_sale_by_id(
+        rows = await self.repo.get_sale_by_id(
         sale_id,
         user_id
     )
@@ -105,4 +105,5 @@ class SaleService:
 
          sale["items"].append(item)
 
-        return SaleDetailResponse(**sale) # using **sale to unpack the dictionary into keyword arguments for the SaleDetailResponse model
+        return SaleDetailResponse(**sale) # using **sale to unpack the dictionary into keyword arguments 
+    # for the SaleDetailResponse model

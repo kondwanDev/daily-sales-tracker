@@ -36,11 +36,11 @@ def get_product_service(session: Annotated[AsyncSession,Depends(get_db)]):
     return ProductService(repo, uow)
 
 
-def get_sale_service(conn=Depends(get_db)):
+def get_sale_service(session: Annotated[AsyncSession,Depends(get_db)]):
 
-    repo = SaleRepository(conn)
+    repo = SaleRepository(session)
 
-    uow = UnitOfWork(conn)
+    uow = UnitOfWork(session)
 
     return SaleService(repo, uow)
 

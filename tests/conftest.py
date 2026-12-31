@@ -1,65 +1,64 @@
-
 import pytest
+import pytest_asyncio
+
 from starlette.testclient import TestClient
+from sqlalchemy import text
+
 from app.main import app
 from app.dependencies.db import get_db
-from tests.helpers.database import test_session_factory
 from app.models.product import Product
 
-from sqlalchemy import text
-from tests.helpers.database import test_engine
+from tests.helpers.database import (
+    test_session_factory,
+    test_engine,
+)
 
 
 async def override_get_db():
     async with test_session_factory() as session:
         yield session
 
+
 @pytest.fixture
 def client():
-
-    # Tell FastAPI to use the test database dependency
     app.dependency_overrides[get_db] = override_get_db
 
-    yield TestClient(app)
+    try:
+        with TestClient(app) as test_client:
+            yield test_client
+    finally:
+        app.dependency_overrides.clear()
 
-    # Remove the override after the test
-    app.dependency_overrides.clear()
 
 @pytest.fixture
 def authenticated_client(client):
-
-    # Create a user for this test
     client.post(
         "/auth/register",
         json={
             "full_name": "Test User",
             "username": "testuser",
-            "password": "testpassword123"
-        }
+            "password": "testpassword123",
+        },
     )
 
-    # Login and get the JWT
     response = client.post(
         "/auth/login",
         data={
             "username": "testuser",
-            "password": "testpassword123"
-        }
+            "password": "testpassword123",
+        },
     )
 
     token = response.json()["access_token"]
 
-    # Add the JWT to every request made with this client
     client.headers.update(
-        {
-            "Authorization": f"Bearer {token}"
-        }
+        {"Authorization": f"Bearer {token}"}
     )
 
     return client
 
 
-@pytest.fixture
+@pytest_asyncio.fixture
 async def product():
     async with test_session_factory() as session:
         product = Product(
@@ -74,7 +73,8 @@ async def product():
 
         return product
 
-@pytest.fixture
+
+@pytest_asyncio.fixture
 async def second_product():
     async with test_session_factory() as session:
         product = Product(
@@ -90,7 +90,7 @@ async def second_product():
         return product
 
 
-@pytest.fixture(autouse=True)
+@pytest_asyncio.fixture(autouse=True)
 async def clean_database():
     yield
 

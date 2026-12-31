@@ -1,3 +1,5 @@
+from sqlalchemy.pool import NullPool
+
 from sqlalchemy.ext.asyncio import (
     create_async_engine,
     async_sessionmaker,
@@ -20,6 +22,7 @@ TEST_DATABASE_URL = (
 test_engine = create_async_engine(
     TEST_DATABASE_URL,
     echo=True,
+    poolclass=NullPool,
 )
 
 test_session_factory = async_sessionmaker(

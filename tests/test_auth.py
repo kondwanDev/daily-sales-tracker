@@ -1,47 +1,40 @@
-from tests.helpers.database import get_test_connection
+import pytest,pytest_asyncio
+from sqlalchemy import select
 
+from app.models.user import User
+from tests.helpers.database import test_session_factory as session_factory
 
-def test_register_user(client):
+@pytest.mark.asyncio
+async def test_register_user(client):
 
-    response = client.post(
-        "/auth/register",
-        json={
-            "full_name": "Test User",
-            "username": "testuser",
-            "password": "testpassword123"
-        }
-    )
+    #arrange
+    payload = {
+        "full_name" : "Test User",
+        "username": "testuser",
+        "password": "testpassword123",
+    }
 
-    # Verify the API response
-    assert response.status_code == 201
+    # Act
+    response = client.post ("/auth/register", json=payload)
+
+    # asset the API response
+    assert response.status_code==201
 
     data = response.json()
-
     assert data["username"] == "testuser"
     assert data["full_name"] == "Test User"
 
-    # Verify that the user was actually saved in PostgreSQL
-    with get_test_connection() as conn:
-        with conn.cursor() as cur:
+    # verify what was saved in postgreSQL
+    async with session_factory () as session:
+        result = await session.execute (
+            select(User).where(User.username == payload["username"])
+        )
+        user = result.scalar_one_or_none()
 
-            cur.execute(
-                """
-                SELECT
-                    username,
-                    password_hash
-                FROM users
-                WHERE username = %s
-                """,
-                ("testuser",)
-            )
+        assert user is not None
+        assert user.username == "testuser"
+        assert user.password_hash != payload["password"]
 
-            user = cur.fetchone()
-
-    assert user is not None
-    assert user["username"] == "testuser"
-
-    # Password should be stored as a hash, not plain text
-    assert user["password_hash"] != "testpassword123"
 
 
 def test_login_user(client):

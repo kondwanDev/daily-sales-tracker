@@ -1,158 +1,135 @@
 from decimal import Decimal
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import update,select
+
+from app.models.sales import Sale
+from app.models.sale_item import SaleItem
+from app.models.product import Product
+
 
 class SaleRepository:
 
-    def __init__(self, conn):
-        self.conn = conn
+    def __init__(self, session:AsyncSession):
+        self.session = session
 
-    def create_sale(self, user_id: int):
+    async def create_sale(self, user_id: int) -> Sale :
 
-        with self.conn.cursor() as cur:
+        new_sale = Sale (user_id = user_id)
 
-            cur.execute(
-                """
-                INSERT INTO sales (user_id)
-                VALUES (%s)
-                RETURNING *;
-                """,
-                (user_id,)
-            )
+        self.session.add (new_sale)
 
-            return cur.fetchone()
+        await self.session.flush ()
 
-    def add_sale_item(
+        return new_sale
+
+       
+
+    async def add_sale_item(
     self,
     sale_id: int,
     product_id: int,
     quantity: int,
     selling_price: Decimal
-):
+) -> SaleItem:
 
-     with self.conn.cursor() as cur:
+     new_item = SaleItem(
+        sale_id = sale_id,
+        product_id = product_id,
+        quantity = quantity,
+        selling_price = selling_price
+     )
 
-        cur.execute(
-            """
-            INSERT INTO sale_items (
-                sale_id,
-                product_id,
-                quantity,
-                selling_price
-            )
-            VALUES (%s, %s, %s, %s);
-            """,
-            (
-                sale_id,
-                product_id,
-                quantity,
-                selling_price
-            )
-        )
+     self.session.add (new_item)
 
-    def update_sale_total(
+     await self.session.flush ()
+
+     return new_item
+
+
+    async def update_sale_total(
         self,
         sale_id: int,
         total_amount: Decimal
-):
+) -> Sale:
 
-        with self.conn.cursor() as cur:
-
-              cur.execute(
-                  """
-                UPDATE sales
-                SET total_amount = %s
-                WHERE id = %s
-                RETURNING *;
-                   """,
-            (
-                total_amount,
-                sale_id
-            )
+        statement = (
+           update (Sale)
+           .where (Sale.id == sale_id)
+           .values (total_amount = total_amount)
+           .returning (Sale)
         )
 
-              return cur.fetchone()
+        result = await self.session.execute (statement)
 
-    def product_exists(self, product_id: int) -> bool:
+        return result.scalar_one ()
 
-        "SELECT 1  check if product exists and is not deleted"
-        with self.conn.cursor() as cur:
 
-            cur.execute(
-                """
-                SELECT 1 
-                FROM products
-                WHERE id = %s
-                AND is_deleted = FALSE;
-                """,
-                (product_id,)
-            )
+        
+    async def product_exists(self, product_id: int) -> bool:
 
-            return cur.fetchone() is not None
+        statement = (
+           select (Product.id)
+           .where (Product.id == product_id, 
+                   Product.is_deleted.is_(False))
 
-    def get_sales(
+        )
+
+        result = await self.session.execute(statement)
+
+        return result.scalar_one_or_none() is not None
+
+
+    async def get_sales(
     self,
     user_id: int,
     limit: int = 10,
     offset: int = 0
-):
+) -> list[Sale]:
 
-      with self.conn.cursor() as cur:
+      statement = (
+         select (Sale)
+         .where (Sale.user_id == user_id)
+         .order_by (Sale.sale_date.desc(), Sale.id.desc())
+         .limit (limit)
+         .offset (offset)
+      )
 
-        cur.execute(
-            """
-            SELECT
-                id,
-                total_amount,
-                sale_date
-            FROM sales
-            WHERE user_id = %s
-            ORDER BY sale_date DESC
-            LIMIT %s
-            OFFSET %s;
-            """,
-            (user_id, limit, offset)
-        )
+      result = await self.session.execute (statement)
 
-        return cur.fetchall()
+      return result.scalars().all()
 
 
-    def get_sale_by_id(
+
+    async def get_sale_by_id(
     self,
     sale_id: int,
     user_id: int
-):
+) -> list:
 
-     with self.conn.cursor() as cur:
-
-        cur.execute(
-            """
-            SELECT
-                s.id,
-                s.total_amount,
-                s.sale_date,
-
-                si.product_id,
-                p.name AS product_name,
-                p.default_price,
-                si.quantity,
-                si.selling_price
-
-            FROM sales s
-
-            INNER JOIN sale_items si
-                ON s.id = si.sale_id
-
-            INNER JOIN products p
-                ON si.product_id = p.id
-
-            WHERE s.id = %s
-            AND s.user_id = %s
-
-            ORDER BY si.id;
-            """,
-            (
-                sale_id,
-                user_id
-            )
+     statement = (
+        select (
+           Sale.id,
+           Sale.total_amount,
+           Sale.sale_date,
+           SaleItem.product_id,
+           SaleItem.quantity,
+           SaleItem.selling_price,
+           Product.name.label("product_name"), # == As "product_name"
+           Product.default_price
         )
+        .select_from (Sale)
+        .join (SaleItem, Sale.id == SaleItem.sale_id)
+        .join (Product, SaleItem.product_id == Product.id)
+        .where(
+           Sale.id == sale_id,
+           Sale.user_id == user_id
+        )
+        .order_by (SaleItem.id)
 
-        return cur.fetchall()
+     )
+
+     result = await self.session.execute (statement)
+
+     return result.mappings().all()
+
+     

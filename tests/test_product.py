@@ -1,4 +1,8 @@
-from tests.helpers.database import get_test_connection
+import pytest
+from sqlalchemy import select
+
+from app.models.product import Product
+from tests.helpers.database import test_session_factory as session_factory
 
 def test_get_products(authenticated_client):
 
@@ -9,19 +13,20 @@ def test_get_products(authenticated_client):
 def test_get_product_by_id(authenticated_client, product):
 
     response = authenticated_client.get(
-        f"/products/{product['id']}"
+        f"/products/{product.id}"
     )
 
     assert response.status_code == 200
 
     data = response.json()
 
-    assert data["id"] == product["id"]
+    assert data["id"] == product.id
     assert data["name"] == "Test Cup"
     assert data["category"] == "Kitchen"
     assert float(data["default_price"]) == 500
 
-def test_create_product(authenticated_client):
+@pytest.mark.asyncio
+async def test_create_product(authenticated_client):
 
     response = authenticated_client.post(
         "/products",
@@ -40,34 +45,26 @@ def test_create_product(authenticated_client):
     assert data["category"] == "Kitchen"
     assert float(data["default_price"]) == 1000
 
-    # Verify the product was actually saved in PostgreSQL
-    with get_test_connection() as conn:
-        with conn.cursor() as cur:
+    # Verify that the product was saved in PostgreSQL
+    async with session_factory() as session:
 
-            cur.execute(
-                """
-                SELECT
-                    id,
-                    name,
-                    category,
-                    default_price
-                FROM products
-                WHERE name = %s
-                """,
-                ("Test Plate",)
+        result = await session.execute(
+            select(Product).where(
+                Product.id == data["id"]
             )
+        )
 
-            product = cur.fetchone()
+        product = result.scalar_one_or_none()
 
-    assert product is not None
-    assert product["name"] == "Test Plate"
-    assert product["category"] == "Kitchen"
-    assert float(product["default_price"]) == 1000
+        assert product is not None
+        assert product.name == "Test Plate"
+        assert product.category == "Kitchen"
+        assert float(product.default_price) == 1000
 
 def test_update_product(authenticated_client, product):
 
     response = authenticated_client.put(
-        f"/products/{product['id']}",
+        f"/products/{product.id}",
         json={
             "name": "Updated Cup",
             "category": "Kitchenware",
@@ -79,7 +76,7 @@ def test_update_product(authenticated_client, product):
 
     data = response.json()
 
-    assert data["id"] == product["id"]
+    assert data["id"] == product.id
     assert data["name"] == "Updated Cup"
     assert data["category"] == "Kitchenware"
     assert float(data["default_price"]) == 750
@@ -91,9 +88,9 @@ def test_update_product_to_existing_name(
 ):
 
     response = authenticated_client.put(
-        f"/products/{second_product['id']}",
+        f"/products/{second_product.id}",
         json={
-            "name": product["name"],
+            "name": product.name,
             "category": "Kitchen",
             "default_price": 1000
         }
@@ -111,9 +108,9 @@ def test_update_product_keep_same_name(
 ):
 
     response = authenticated_client.put(
-        f"/products/{product['id']}",
+        f"/products/{product.id}",
         json={
-            "name": product["name"],
+            "name": product.name,
             "category": "Updated Category",
             "default_price": 750
         }
@@ -123,8 +120,8 @@ def test_update_product_keep_same_name(
 
     data = response.json()
 
-    assert data["id"] == product["id"]
-    assert data["name"] == product["name"]
+    assert data["id"] == product.id
+    assert data["name"] == product.name
     assert data["category"] == "Updated Category"
     assert float(data["default_price"]) == 750
 
@@ -145,33 +142,31 @@ def test_update_nonexistent_product(authenticated_client):
 
     assert data["error_code"] == "PRODUCT_NOT_FOUND"
 
-def test_delete_product(authenticated_client, product):
+@pytest.mark.asyncio
+async def test_delete_product(
+    authenticated_client,
+    product
+):
 
     response = authenticated_client.delete(
-        f"/products/{product['id']}"
+        f"/products/{product.id}"
     )
 
     assert response.status_code == 204
 
-    with get_test_connection() as conn:
-      with conn.cursor() as cur:
+    # Verify that the product was soft-deleted
+    async with session_factory() as session:
 
-        cur.execute(
-            """
-            SELECT
-                id,
-                name,
-                is_deleted
-            FROM products
-            WHERE id = %s
-            """,
-            (product["id"],)
+        result = await session.execute(
+            select(Product).where(
+                Product.id == product.id
+            )
         )
 
-        deleted_product = cur.fetchone()
+        deleted_product = result.scalar_one_or_none()
 
-    assert deleted_product is not None
-    assert deleted_product["is_deleted"] is True
+        assert deleted_product is not None
+        assert deleted_product.is_deleted is True
 
 def test_get_products_excludes_deleted_product(
     authenticated_client,
@@ -180,7 +175,7 @@ def test_get_products_excludes_deleted_product(
 
     # Soft-delete the product first
     delete_response = authenticated_client.delete(
-        f"/products/{product['id']}"
+        f"/products/{product.id}"
     )
 
     assert delete_response.status_code == 204
@@ -194,7 +189,7 @@ def test_get_products_excludes_deleted_product(
 
     product_ids = [item["id"] for item in products]
 
-    assert product["id"] not in product_ids
+    assert product.id not in product_ids
 
 def test_get_nonexistent_product(authenticated_client):
 
@@ -241,4 +236,4 @@ def test_search_products(authenticated_client, product):
 
     product_ids = [item["id"] for item in products]
 
-    assert product["id"] in product_ids
+    assert product.id in product_ids
